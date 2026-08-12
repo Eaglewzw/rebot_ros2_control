@@ -112,6 +112,10 @@ if(BUILD_TESTING)
   ament_add_gtest(test_trajectory test/test_trajectory.cpp)
   target_include_directories(test_trajectory PRIVATE include)
 
+  ament_add_gtest(
+    test_mit_trajectory_controller test/test_mit_trajectory_controller.cpp)
+  target_link_libraries(test_mit_trajectory_controller ${PROJECT_NAME})
+
   ament_add_gtest(test_kdl_gravity test/test_kdl_gravity.cpp)
   target_link_libraries(test_kdl_gravity ${PROJECT_NAME})
 

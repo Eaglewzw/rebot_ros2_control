@@ -20,6 +20,7 @@
 
 using rebot_controllers::Trajectory;
 using rebot_controllers::TrajectoryPoint;
+using rebot_controllers::sample_quintic_ramp;
 
 namespace
 {
@@ -89,6 +90,44 @@ TEST(Trajectory, CubicHermiteSmoothStep)
   // Velocity approaches zero at both ends.
   traj.sample(0.999, q, qd, hint);
   EXPECT_NEAR(qd[0], 0.0, 1e-2);
+}
+
+TEST(Trajectory, QuinticRampIsRestToRest)
+{
+  const std::vector<double> start = {-0.8, 0.4};
+  const std::vector<double> target = {-1.1, -0.2};
+  std::vector<double> q(2), qd(2);
+
+  sample_quintic_ramp(start, target, 0.0, 3.0, q, qd);
+  EXPECT_EQ(q, start);
+  EXPECT_DOUBLE_EQ(qd[0], 0.0);
+  EXPECT_DOUBLE_EQ(qd[1], 0.0);
+
+  sample_quintic_ramp(start, target, 1.5, 3.0, q, qd);
+  EXPECT_NEAR(q[0], -0.95, 1e-12);
+  EXPECT_NEAR(q[1], 0.1, 1e-12);
+  EXPECT_NEAR(qd[0], -0.1875, 1e-12);
+  EXPECT_NEAR(qd[1], -0.375, 1e-12);
+
+  sample_quintic_ramp(start, target, 3.0, 3.0, q, qd);
+  EXPECT_EQ(q, target);
+  EXPECT_DOUBLE_EQ(qd[0], 0.0);
+  EXPECT_DOUBLE_EQ(qd[1], 0.0);
+}
+
+TEST(Trajectory, QuinticRampHasZeroEndpointAcceleration)
+{
+  const std::vector<double> start = {0.0};
+  const std::vector<double> target = {1.0};
+  std::vector<double> q(1), qd(1);
+  constexpr double duration = 2.0;
+  constexpr double epsilon = 1e-6;
+
+  sample_quintic_ramp(start, target, epsilon, duration, q, qd);
+  EXPECT_NEAR(qd[0] / epsilon, 0.0, 1e-4);
+
+  sample_quintic_ramp(start, target, duration - epsilon, duration, q, qd);
+  EXPECT_NEAR(-qd[0] / epsilon, 0.0, 1e-4);
 }
 
 TEST(Trajectory, HintAllowsBackwardSeek)

@@ -23,6 +23,7 @@
 /// otherwise. Preprocessing (joint reordering, validation) happens in the
 /// non-realtime action callback; sample() is allocation-free.
 
+#include <algorithm>
 #include <vector>
 
 namespace rebot_controllers
@@ -34,6 +35,37 @@ struct TrajectoryPoint
   std::vector<double> positions;
   std::vector<double> velocities;  ///< empty when not provided
 };
+
+/// Sample a rest-to-rest quintic ramp. The 10s^3-15s^4+6s^5 blend has zero
+/// velocity and acceleration at both endpoints.
+inline void sample_quintic_ramp(
+  const std::vector<double> & start, const std::vector<double> & target,
+  double elapsed, double duration, std::vector<double> & positions,
+  std::vector<double> & velocities)
+{
+  if (elapsed <= 0.0) {
+    std::copy(start.begin(), start.end(), positions.begin());
+    std::fill(velocities.begin(), velocities.end(), 0.0);
+    return;
+  }
+  if (elapsed >= duration) {
+    std::copy(target.begin(), target.end(), positions.begin());
+    std::fill(velocities.begin(), velocities.end(), 0.0);
+    return;
+  }
+
+  const double s = std::clamp(elapsed / duration, 0.0, 1.0);
+  const double s2 = s * s;
+  const double s3 = s2 * s;
+  const double blend = s3 * (10.0 + s * (-15.0 + 6.0 * s));
+  const double blend_velocity = 30.0 * s2 * (1.0 - s) * (1.0 - s) / duration;
+
+  for (size_t i = 0; i < start.size(); ++i) {
+    const double delta = target[i] - start[i];
+    positions[i] = start[i] + blend * delta;
+    velocities[i] = blend_velocity * delta;
+  }
+}
 
 class Trajectory
 {

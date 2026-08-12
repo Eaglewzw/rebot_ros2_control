@@ -14,6 +14,7 @@
   <depend>rebot_controllers</depend>
   <depend>rebot_moveit_config</depend>
   <depend>controller_manager</depend>
+  <depend>builtin_interfaces</depend>
   <depend>control_msgs</depend>
   <depend>action_msgs</depend>
   <depend>rclpy</depend>

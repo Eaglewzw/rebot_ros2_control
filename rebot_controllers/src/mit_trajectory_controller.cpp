@@ -15,6 +15,7 @@
 #include "rebot_controllers/mit_trajectory_controller.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <vector>
@@ -23,6 +24,39 @@
 
 namespace rebot_controllers
 {
+namespace
+{
+
+bool valid_tolerance(
+  const control_msgs::msg::JointTolerance & tolerance,
+  const std::vector<std::string> & joints)
+{
+  return std::find(joints.begin(), joints.end(), tolerance.name) != joints.end() &&
+         (tolerance.position == -1.0 || tolerance.position >= 0.0) &&
+         tolerance.velocity == 0.0 &&
+         tolerance.acceleration == 0.0;
+}
+
+std::vector<double> resolve_position_tolerances(
+  const std::vector<control_msgs::msg::JointTolerance> & requested,
+  const std::vector<std::string> & joints,
+  const std::vector<double> & defaults)
+{
+  std::vector<double> resolved = defaults.size() == joints.size() ?
+    defaults : std::vector<double>(joints.size(), 0.0);
+  for (const auto & tolerance : requested) {
+    const auto it = std::find(joints.begin(), joints.end(), tolerance.name);
+    const auto index = static_cast<size_t>(std::distance(joints.begin(), it));
+    if (tolerance.position == -1.0) {
+      resolved[index] = 0.0;
+    } else if (tolerance.position > 0.0) {
+      resolved[index] = tolerance.position;
+    }
+  }
+  return resolved;
+}
+
+}  // namespace
 
 controller_interface::CallbackReturn MitTrajectoryController::on_init()
 {
@@ -139,6 +173,34 @@ rclcpp_action::GoalResponse MitTrajectoryController::goal_callback(
     }
     last_t = t;
   }
+  for (const auto & tolerance : goal->path_tolerance) {
+    if (!valid_tolerance(tolerance, params_.joints)) {
+      RCLCPP_WARN(
+        get_node()->get_logger(),
+        "Rejecting goal: invalid or unsupported path tolerance for joint '%s'",
+        tolerance.name.c_str());
+      return rclcpp_action::GoalResponse::REJECT;
+    }
+  }
+  for (const auto & tolerance : goal->goal_tolerance) {
+    if (!valid_tolerance(tolerance, params_.joints)) {
+      RCLCPP_WARN(
+        get_node()->get_logger(),
+        "Rejecting goal: invalid or unsupported goal tolerance for joint '%s'",
+        tolerance.name.c_str());
+      return rclcpp_action::GoalResponse::REJECT;
+    }
+  }
+  if (!goal->component_path_tolerance.empty() ||
+    !goal->component_goal_tolerance.empty())
+  {
+    RCLCPP_WARN(get_node()->get_logger(), "Rejecting goal: component tolerances unsupported");
+    return rclcpp_action::GoalResponse::REJECT;
+  }
+  if (rclcpp::Duration(goal->goal_time_tolerance).seconds() < 0.0) {
+    RCLCPP_WARN(get_node()->get_logger(), "Rejecting goal: negative goal time tolerance");
+    return rclcpp_action::GoalResponse::REJECT;
+  }
   return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
 }
 
@@ -170,7 +232,8 @@ void MitTrajectoryController::accepted_callback(std::shared_ptr<GoalHandle> goal
 
   std::vector<size_t> index_map(n, 0);
   for (size_t i = 0; i < n; ++i) {
-    const auto it = std::find(traj.joint_names.begin(), traj.joint_names.end(),
+    const auto it = std::find(
+      traj.joint_names.begin(), traj.joint_names.end(),
       params_.joints[i]);
     index_map[i] = static_cast<size_t>(std::distance(traj.joint_names.begin(), it));
   }
@@ -201,6 +264,14 @@ void MitTrajectoryController::accepted_callback(std::shared_ptr<GoalHandle> goal
   auto active = std::make_shared<ActiveTrajectory>();
   active->trajectory = Trajectory(std::move(points), n);
   active->goal_handle = std::make_shared<RealtimeGoalHandle>(goal_handle);
+  active->path_tolerance = resolve_position_tolerances(
+    goal->path_tolerance, params_.joints, params_.path_tolerance);
+  active->goal_tolerance = resolve_position_tolerances(
+    goal->goal_tolerance, params_.joints, params_.goal_tolerance);
+  const double requested_goal_time =
+    rclcpp::Duration(goal->goal_time_tolerance).seconds();
+  active->goal_time_tolerance = requested_goal_time > 0.0 ?
+    requested_goal_time : params_.goal_time_tolerance;
   // Preallocate feedback so update() only copies into existing storage.
   auto & fb = active->goal_handle->preallocated_feedback_;
   fb->joint_names = params_.joints;
@@ -266,6 +337,13 @@ void MitTrajectoryController::hold_current_position()
   holding_ = true;
 }
 
+const std::vector<double> & MitTrajectoryController::select_trajectory_start_reference(
+  bool holding, const std::vector<double> & hold_position,
+  const std::vector<double> & commanded_position)
+{
+  return holding ? hold_position : commanded_position;
+}
+
 controller_interface::return_type MitTrajectoryController::update(
   const rclcpp::Time & time, const rclcpp::Duration & /*period*/)
 {
@@ -294,21 +372,22 @@ controller_interface::return_type MitTrajectoryController::update(
       active.start_time = time;
       active.started = true;
       sample_hint_ = 0;
+      // Continue from the command that was active before this goal. Starting
+      // from measured q would momentarily discard the tracking-error torque and
+      // make a loaded joint sag whenever a new goal is accepted.
+      const auto & start_reference = select_trajectory_start_reference(
+        holding_, hold_position_, q_ref_);
+      for (size_t i = 0; i < n; ++i) {
+        start_position_[i] = start_reference[i];
+      }
       holding_ = false;
-      // Reference for the ramp-in below (JTC semantics: a first point with
-      // time_from_start > 0 is reached by interpolating from the current
-      // position, never by jumping).
-      for (size_t i = 0; i < n; ++i) {start_position_[i] = q_[i];}
     }
     const double t = (time - active.start_time).seconds();
     const auto & first = active.trajectory.points().front();
     if (t < first.time_from_start) {
-      const double s = t / first.time_from_start;
-      for (size_t i = 0; i < n; ++i) {
-        const double delta = first.positions[i] - start_position_[i];
-        q_ref_[i] = start_position_[i] + s * delta;
-        qd_ref_[i] = delta / first.time_from_start;
-      }
+      sample_quintic_ramp(
+        start_position_, first.positions, t, first.time_from_start,
+        q_ref_, qd_ref_);
     } else {
       active.trajectory.sample(t, q_ref_, qd_ref_, sample_hint_);
     }
@@ -320,13 +399,19 @@ controller_interface::return_type MitTrajectoryController::update(
     // methods are RT-safe (deferred to the non-RT timer); the trajectory
     // buffer is never written from this thread — `holding_` overrides the
     // sampled reference instead.
-    if (!holding_ && !past_end && params_.path_tolerance.size() == n) {
+    if (!holding_ && !past_end && active.path_tolerance.size() == n) {
       for (size_t i = 0; i < n; ++i) {
-        const double tol = params_.path_tolerance[i];
+        const double tol = active.path_tolerance[i];
         if (tol > 0.0 && std::abs(q_[i] - q_ref_[i]) > tol) {
           if (goal) {
             auto result = std::make_shared<FollowJTraj::Result>();
             result->error_code = FollowJTraj::Result::PATH_TOLERANCE_VIOLATED;
+            char detail[192];
+            std::snprintf(
+              detail, sizeof(detail),
+              "Joint '%s' path error %.6f rad exceeds tolerance %.6f rad",
+              params_.joints[i].c_str(), std::abs(q_[i] - q_ref_[i]), tol);
+            result->error_string = detail;
             goal->setAborted(result);
             active.goal_handle.reset();
           }
@@ -340,10 +425,20 @@ controller_interface::return_type MitTrajectoryController::update(
       // Do not declare success on a single noisy sample inside tolerance.
       // Every joint must stay inside the goal window for goal_settle_time.
       bool within_goal = true;
-      if (params_.goal_tolerance.size() == n) {
+      size_t worst_joint = 0;
+      double worst_error = 0.0;
+      double worst_ratio = 0.0;
+      if (active.goal_tolerance.size() == n) {
         for (size_t i = 0; i < n; ++i) {
-          const double tol = params_.goal_tolerance[i];
-          if (tol > 0.0 && std::abs(q_[i] - q_ref_[i]) > tol) {within_goal = false;}
+          const double tol = active.goal_tolerance[i];
+          const double error = std::abs(q_[i] - q_ref_[i]);
+          const double ratio = tol > 0.0 ? error / tol : 0.0;
+          if (ratio > worst_ratio) {
+            worst_error = error;
+            worst_joint = i;
+            worst_ratio = ratio;
+          }
+          if (tol > 0.0 && error > tol) {within_goal = false;}
         }
       }
       bool goal_succeeded = false;
@@ -359,7 +454,9 @@ controller_interface::return_type MitTrajectoryController::update(
             goal->setSucceeded(result);
             active.goal_handle.reset();
           }
-          for (size_t i = 0; i < n; ++i) {hold_position_[i] = q_ref_[i];}
+          for (size_t i = 0; i < n; ++i) {
+            hold_position_[i] = q_ref_[i];
+          }
           holding_ = true;
           goal_succeeded = true;
         }
@@ -367,16 +464,27 @@ controller_interface::return_type MitTrajectoryController::update(
         active.within_goal_window = false;
       }
       if (!goal_succeeded &&
-        params_.goal_time_tolerance > 0.0 &&
-        t > active.trajectory.duration() + params_.goal_time_tolerance)
+        active.goal_time_tolerance > 0.0 &&
+        t > active.trajectory.duration() + active.goal_time_tolerance)
       {
         if (goal) {
           auto result = std::make_shared<FollowJTraj::Result>();
           result->error_code = FollowJTraj::Result::GOAL_TOLERANCE_VIOLATED;
+          char detail[192];
+          const double tolerance = active.goal_tolerance.size() == n ?
+            active.goal_tolerance[worst_joint] : 0.0;
+          std::snprintf(
+            detail, sizeof(detail),
+            "Joint '%s' goal error %.6f rad exceeds tolerance %.6f rad after %.3f s",
+            params_.joints[worst_joint].c_str(), worst_error, tolerance,
+            active.goal_time_tolerance);
+          result->error_string = detail;
           goal->setAborted(result);
           active.goal_handle.reset();
         }
-        for (size_t i = 0; i < n; ++i) {hold_position_[i] = q_ref_[i];}
+        for (size_t i = 0; i < n; ++i) {
+          hold_position_[i] = q_ref_[i];
+        }
         holding_ = true;
       }
     }

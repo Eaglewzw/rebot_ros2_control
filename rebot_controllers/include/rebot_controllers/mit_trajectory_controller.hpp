@@ -68,6 +68,9 @@ protected:
     RealtimeGoalHandlePtr goal_handle;
     rclcpp::Time start_time;
     rclcpp::Time within_goal_since;
+    std::vector<double> path_tolerance;
+    std::vector<double> goal_tolerance;
+    double goal_time_tolerance{0.0};
     bool started{false};
     bool within_goal_window{false};
   };
@@ -79,6 +82,13 @@ protected:
 
   /// Switch to position-hold at the current measured position (RT context).
   void hold_current_position();
+
+  /// Select the command reference that is active immediately before a new
+  /// trajectory starts. Using measured position here would introduce a command
+  /// step equal to the current tracking error.
+  static const std::vector<double> & select_trajectory_start_reference(
+    bool holding, const std::vector<double> & hold_position,
+    const std::vector<double> & commanded_position);
 
   std::shared_ptr<mit_trajectory_controller::ParamListener> param_listener_;
   mit_trajectory_controller::Params params_;
@@ -98,9 +108,9 @@ protected:
   std::vector<double> qd_;
   std::vector<double> g_tau_;
   std::vector<double> hold_position_;
-  std::vector<double> start_position_;  ///< q at trajectory start, for the
-                                        ///< ramp-in to a first point with
-                                        ///< time_from_start > 0
+  std::vector<double> start_position_;  ///< Active command at trajectory start,
+                                        ///< for a continuous ramp-in to a first
+                                        ///< point with time_from_start > 0
   size_t sample_hint_{0};
   bool holding_{true};
   // Non-RT callbacks only request a hold. update() captures the measured pose

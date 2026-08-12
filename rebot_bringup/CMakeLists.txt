@@ -12,6 +12,7 @@ install(
 
 install(
   PROGRAMS
+    scripts/arm_self_test.py
     scripts/jtc_trajectory_diagnostics.py
     scripts/mit_trajectory_diagnostics.py
     scripts/mit_tuning_step.py
