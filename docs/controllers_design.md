@@ -53,7 +53,8 @@
 2. **GravityCompensation**：`p_des=q, v_des=0, kp=0, kd=kd_damp, t_ff=clamp(s·g(q))`，
    `s` 为缩放系数（默认 1.0，调试从 0.3 渐增），`kd_damp` 默认 0.2（小阻尼防飘）。
    限幅：`|τ_i| ≤ ratio·τ_rated,i`（ratio 默认 0.5）。
-3. **MitTrajectory**：三次 Hermite 样条采样（两端点含速度时；否则线性），
+3. **MitTrajectory**：轨迹点同时含位置、速度、加速度时使用五次 Hermite 样条，保证
+   路点处位置、速度和加速度连续；只有位置和速度时回退三次 Hermite，只有位置时线性插值。
    `p_des=q_ref(t), v_des=q̇_ref(t), kp/kd=参数, t_ff=s·g(q)`（可关）。
    容差按官方 JTC 语义：path tolerance（每关节，越限 abort）、goal tolerance +
    goal_time_tolerance（超时未达 abort）。

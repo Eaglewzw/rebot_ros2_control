@@ -120,11 +120,15 @@ controller_interface::CallbackReturn MitTrajectoryController::on_configure(
 
   q_ref_.assign(n, 0.0);
   qd_ref_.assign(n, 0.0);
+  qdd_ref_.assign(n, 0.0);
   q_.assign(n, 0.0);
   qd_.assign(n, 0.0);
   g_tau_.assign(n, 0.0);
   hold_position_.assign(n, 0.0);
   start_position_.assign(n, 0.0);
+  start_velocity_.assign(n, 0.0);
+  start_acceleration_.assign(n, 0.0);
+  zero_reference_.assign(n, 0.0);
 
   action_server_ = rclcpp_action::create_server<FollowJTraj>(
     get_node(), std::string(get_node()->get_name()) + "/follow_joint_trajectory",
@@ -162,13 +166,30 @@ rclcpp_action::GoalResponse MitTrajectoryController::goal_callback(
     }
   }
   double last_t = -1.0;
-  for (const auto & point : traj.points) {
+  bool trajectory_has_velocities = false;
+  bool trajectory_has_accelerations = false;
+  for (size_t point_index = 0; point_index < traj.points.size(); ++point_index) {
+    const auto & point = traj.points[point_index];
     const double t =
       rclcpp::Duration(point.time_from_start).seconds();
-    if (t <= last_t || point.positions.size() != traj.joint_names.size()) {
+    const size_t joint_count = traj.joint_names.size();
+    const bool has_velocities = point.velocities.size() == joint_count;
+    const bool has_accelerations = point.accelerations.size() == joint_count;
+    const bool valid_velocities = point.velocities.empty() || has_velocities;
+    const bool valid_accelerations = point.accelerations.empty() || has_accelerations;
+    if (point_index == 0) {
+      trajectory_has_velocities = has_velocities;
+      trajectory_has_accelerations = has_accelerations;
+    }
+    const bool inconsistent_derivatives =
+      has_velocities != trajectory_has_velocities ||
+      has_accelerations != trajectory_has_accelerations;
+    if (t <= last_t || point.positions.size() != joint_count || !valid_velocities ||
+      !valid_accelerations || (has_accelerations && !has_velocities) || inconsistent_derivatives)
+    {
       RCLCPP_WARN(
         get_node()->get_logger(),
-        "Rejecting goal: non-monotonic time_from_start or wrong positions size");
+        "Rejecting goal: invalid time_from_start or inconsistent derivative array sizes");
       return rclcpp_action::GoalResponse::REJECT;
     }
     last_t = t;
@@ -245,10 +266,13 @@ void MitTrajectoryController::accepted_callback(std::shared_ptr<GoalHandle> goal
     dst.time_from_start = rclcpp::Duration(src.time_from_start).seconds();
     dst.positions.resize(n);
     const bool has_vel = src.velocities.size() == traj.joint_names.size();
+    const bool has_acc = src.accelerations.size() == traj.joint_names.size();
     if (has_vel) {dst.velocities.resize(n);}
+    if (has_acc) {dst.accelerations.resize(n);}
     for (size_t i = 0; i < n; ++i) {
       dst.positions[i] = src.positions[index_map[i]];
       if (has_vel) {dst.velocities[i] = src.velocities[index_map[i]];}
+      if (has_acc) {dst.accelerations[i] = src.accelerations[index_map[i]];}
     }
     points.push_back(std::move(dst));
   }
@@ -277,6 +301,7 @@ void MitTrajectoryController::accepted_callback(std::shared_ptr<GoalHandle> goal
   fb->joint_names = params_.joints;
   fb->desired.positions.resize(n);
   fb->desired.velocities.resize(n);
+  fb->desired.accelerations.resize(n);
   fb->actual.positions.resize(n);
   fb->actual.velocities.resize(n);
   fb->actual.effort.resize(n);
@@ -379,17 +404,24 @@ controller_interface::return_type MitTrajectoryController::update(
         holding_, hold_position_, q_ref_);
       for (size_t i = 0; i < n; ++i) {
         start_position_[i] = start_reference[i];
+        start_velocity_[i] = holding_ ? 0.0 : qd_ref_[i];
+        start_acceleration_[i] = holding_ ? 0.0 : qdd_ref_[i];
       }
       holding_ = false;
     }
     const double t = (time - active.start_time).seconds();
     const auto & first = active.trajectory.points().front();
     if (t < first.time_from_start) {
-      sample_quintic_ramp(
-        start_position_, first.positions, t, first.time_from_start,
-        q_ref_, qd_ref_);
+      const auto & target_velocity =
+        first.velocities.empty() ? zero_reference_ : first.velocities;
+      const auto & target_acceleration =
+        first.accelerations.empty() ? zero_reference_ : first.accelerations;
+      sample_quintic_segment(
+        start_position_, start_velocity_, start_acceleration_, first.positions,
+        target_velocity, target_acceleration, t, first.time_from_start,
+        q_ref_, qd_ref_, qdd_ref_);
     } else {
-      active.trajectory.sample(t, q_ref_, qd_ref_, sample_hint_);
+      active.trajectory.sample(t, q_ref_, qd_ref_, sample_hint_, &qdd_ref_);
     }
 
     const bool past_end = t >= active.trajectory.duration();
@@ -495,6 +527,7 @@ controller_interface::return_type MitTrajectoryController::update(
       fb->header.stamp = time;
       std::copy(q_ref_.begin(), q_ref_.end(), fb->desired.positions.begin());
       std::copy(qd_ref_.begin(), qd_ref_.end(), fb->desired.velocities.begin());
+      std::copy(qdd_ref_.begin(), qdd_ref_.end(), fb->desired.accelerations.begin());
       std::copy(q_.begin(), q_.end(), fb->actual.positions.begin());
       std::copy(qd_.begin(), qd_.end(), fb->actual.velocities.begin());
       for (size_t i = 0; i < n; ++i) {
@@ -508,6 +541,7 @@ controller_interface::return_type MitTrajectoryController::update(
     for (size_t i = 0; i < n; ++i) {
       q_ref_[i] = hold_position_[i];
       qd_ref_[i] = 0.0;
+      qdd_ref_[i] = 0.0;
     }
   }
 

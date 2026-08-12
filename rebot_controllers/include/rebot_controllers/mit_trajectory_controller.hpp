@@ -36,8 +36,9 @@ namespace rebot_controllers
 {
 
 /// FollowJointTrajectory-compatible trajectory controller running the joints
-/// in Damiao MIT mode: p_des/v_des sampled from a Hermite spline, kp/kd from
-/// (runtime-tunable) parameters, t_ff = gravity_scale * g(q), clamped by the
+/// in Damiao MIT mode: p_des/v_des sampled from a quintic Hermite spline when
+/// MoveIt supplies accelerations (cubic/linear fallback otherwise), kp/kd from
+/// runtime-tunable parameters, and t_ff = gravity_scale * g(q), clamped by the
 /// configured torque limit.
 /// Path/goal/goal-time tolerances follow the official JTC semantics.
 class MitTrajectoryController : public controller_interface::ControllerInterface
@@ -104,6 +105,7 @@ protected:
   // Preallocated realtime scratch buffers.
   std::vector<double> q_ref_;
   std::vector<double> qd_ref_;
+  std::vector<double> qdd_ref_;
   std::vector<double> q_;
   std::vector<double> qd_;
   std::vector<double> g_tau_;
@@ -111,6 +113,9 @@ protected:
   std::vector<double> start_position_;  ///< Active command at trajectory start,
                                         ///< for a continuous ramp-in to a first
                                         ///< point with time_from_start > 0
+  std::vector<double> start_velocity_;
+  std::vector<double> start_acceleration_;
+  std::vector<double> zero_reference_;
   size_t sample_hint_{0};
   bool holding_{true};
   // Non-RT callbacks only request a hold. update() captures the measured pose
