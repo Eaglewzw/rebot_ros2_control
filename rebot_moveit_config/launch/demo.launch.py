@@ -14,11 +14,12 @@
 # limitations under the License.
 
 # ==============================================================================
-# reBot MoveIt2 demo launch (standalone, includes ros2_control + move_group)
+# reBot MoveIt 2 demo launch (standalone, includes ros2_control + move_group)
 #
 # Usage:
 #   Mock standalone:  ros2 launch rebot_moveit_config demo.launch.py
-#   Real hardware:    ros2 launch rebot_moveit_config demo.launch.py use_mock_hardware:=false
+#   Real hardware:    ros2 launch rebot_moveit_config demo.launch.py \
+#                         use_mock_hardware:=false serial_port:=/dev/ttyACM0
 # ==============================================================================
 
 from launch import LaunchDescription
@@ -27,7 +28,6 @@ from launch.actions import (
     EmitEvent,
     LogInfo,
     RegisterEventHandler,
-    TimerAction,
 )
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
@@ -49,12 +49,32 @@ def generate_launch_description():
     # ---- Launch arguments ----
     use_rviz = LaunchConfiguration("use_rviz")
     use_mock_hardware = LaunchConfiguration("use_mock_hardware")
+    can_interface = LaunchConfiguration("can_interface")
     serial_port = LaunchConfiguration("serial_port")
 
     declared_arguments = [
-        DeclareLaunchArgument("use_rviz", default_value="true"),
-        DeclareLaunchArgument("use_mock_hardware", default_value="true"),
-        DeclareLaunchArgument("serial_port", default_value="/dev/ttyACM0"),
+        DeclareLaunchArgument(
+            "use_rviz",
+            default_value="true",
+            description="Launch RViz2 with MoveIt MotionPlanning plugin",
+        ),
+        DeclareLaunchArgument(
+            "use_mock_hardware",
+            default_value="true",
+            description="true: mock_components simulation; "
+            "false: real arm via SocketCAN or Damiao USB-CAN bridge",
+        ),
+        DeclareLaunchArgument(
+            "can_interface",
+            default_value="",
+            description="Linux SocketCAN interface (e.g. can0 for PCAN-USB); "
+            "when non-empty, SocketCAN is used instead of serial_port",
+        ),
+        DeclareLaunchArgument(
+            "serial_port",
+            default_value="/dev/ttyACM0",
+            description="Damiao USB-CAN serial bridge device (when can_interface is empty)",
+        ),
     ]
 
     # ---- URDF via xacro (single source of truth) ----
@@ -66,13 +86,14 @@ def generate_launch_description():
         FindExecutable(name="xacro"), " ",
         xacro_path,
         " use_mock_hardware:=", use_mock_hardware,
+        " can_interface:=", can_interface,
         " serial_port:=", serial_port,
     ])
     robot_description = {
         "robot_description": ParameterValue(robot_description_content, value_type=str)
     }
 
-    # ---- MoveIt2 configs (all except URDF, which is generated above) ----
+    # ---- MoveIt 2 configs (all except URDF, which is generated above) ----
     moveit_config = (
         MoveItConfigsBuilder("rebot_b601_dm", package_name="rebot_moveit_config")
         .robot_description_semantic()
@@ -84,18 +105,21 @@ def generate_launch_description():
         .to_moveit_configs()
     )
 
-    # Merge URDF into moveit_config for move_group
+    # Merge URDF into moveit_config for move_group & RViz
     move_group_params = moveit_config.to_dict()
     move_group_params["robot_description"] = robot_description["robot_description"]
 
-    # ---- ros2_control_node (URDF as parameter, not topic, to avoid conflicts) ----
+    # ---- ros2_control_node (subscribes to /robot_description; Humble & Jazzy compatible) ----
     controllers_path = PathJoinSubstitution([
         FindPackageShare("rebot_bringup"), "config", "ros2_control_controllers.yaml"
     ])
     control_node = Node(
         package="controller_manager",
         executable="ros2_control_node",
-        parameters=[controllers_path, robot_description],
+        parameters=[controllers_path],
+        remappings=[
+            ("~/robot_description", "/robot_description"),
+        ],
         output="both",
     )
     control_node_exit_handler = RegisterEventHandler(
@@ -113,42 +137,6 @@ def generate_launch_description():
         )
     )
 
-    # ---- Controller spawners (delayed so ros2_control_node is ready first) ----
-    spawner_delay = 3.0
-    joint_state_spawner = TimerAction(
-        period=spawner_delay,
-        actions=[
-            Node(
-                package="controller_manager",
-                executable="spawner",
-                arguments=["joint_state_broadcaster"],
-                output="both",
-            )
-        ],
-    )
-    mit_trajectory_spawner = TimerAction(
-        period=spawner_delay,
-        actions=[
-            Node(
-                package="controller_manager",
-                executable="spawner",
-                arguments=["mit_trajectory_controller", "--activate"],
-                output="both",
-            )
-        ],
-    )
-    gripper_spawner = TimerAction(
-        period=spawner_delay,
-        actions=[
-            Node(
-                package="controller_manager",
-                executable="spawner",
-                arguments=["gripper_controller", "--activate"],
-                output="both",
-            )
-        ],
-    )
-
     # ---- Robot State Publisher ----
     rsp_node = Node(
         package="robot_state_publisher",
@@ -157,15 +145,33 @@ def generate_launch_description():
         output="both",
     )
 
-    # ---- move_group ----
+    # ---- Controller spawners (event-driven sequencing) ----
+    joint_state_spawner = Node(
+        package="controller_manager",
+        executable="spawner",
+        arguments=["joint_state_broadcaster", "--controller-manager-timeout", "30"],
+        output="both",
+    )
+    mit_trajectory_spawner = Node(
+        package="controller_manager",
+        executable="spawner",
+        arguments=["mit_trajectory_controller", "--controller-manager-timeout", "30"],
+        output="both",
+    )
+    gripper_spawner = Node(
+        package="controller_manager",
+        executable="spawner",
+        arguments=["gripper_controller", "--controller-manager-timeout", "30"],
+        output="both",
+    )
+
+    # ---- move_group & RViz ----
     move_group_node = Node(
         package="moveit_ros_move_group",
         executable="move_group",
         output="both",
         parameters=[move_group_params],
     )
-
-    # ---- RViz ----
     rviz_config = PathJoinSubstitution([
         FindPackageShare("rebot_moveit_config"), "rviz", "moveit.rviz"
     ])
@@ -177,9 +183,18 @@ def generate_launch_description():
         condition=IfCondition(use_rviz),
         output="both",
     )
-    moveit_delay = TimerAction(
-        period=5.0,
-        actions=[move_group_node, rviz_node],
+
+    delay_controllers_after_jsb = RegisterEventHandler(
+        OnProcessExit(
+            target_action=joint_state_spawner,
+            on_exit=[mit_trajectory_spawner, gripper_spawner],
+        )
+    )
+    delay_moveit_after_trajectory = RegisterEventHandler(
+        OnProcessExit(
+            target_action=mit_trajectory_spawner,
+            on_exit=[move_group_node, rviz_node],
+        )
     )
 
     return LaunchDescription(
@@ -188,9 +203,8 @@ def generate_launch_description():
             control_node_exit_handler,
             control_node,
             rsp_node,
-            moveit_delay,
             joint_state_spawner,
-            mit_trajectory_spawner,
-            gripper_spawner,
+            delay_controllers_after_jsb,
+            delay_moveit_after_trajectory,
         ]
     )

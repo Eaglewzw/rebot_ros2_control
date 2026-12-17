@@ -73,6 +73,12 @@ target_link_libraries(${PROJECT_NAME}
 )
 ament_target_dependencies(${PROJECT_NAME} ${THIS_PACKAGE_INCLUDE_DEPENDS})
 
+# ControllerInterfaceBase::get_robot_description() was introduced in
+# ros2_control 3.x (Iron/Jazzy+); Humble 2.x uses the /robot_description fallback.
+if(controller_interface_VERSION VERSION_GREATER_EQUAL "3.0.0")
+  target_compile_definitions(${PROJECT_NAME} PRIVATE REBOT_HAS_GET_ROBOT_DESCRIPTION=1)
+endif()
+
 pluginlib_export_plugin_description_file(controller_interface rebot_controllers.xml)
 
 # ---------------------------------------------------------------------------

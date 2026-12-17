@@ -35,6 +35,7 @@
 #include <mutex>
 #include <string>
 
+#include "rebot_hardware/can_transport.hpp"
 #include "rebot_hardware/damiao_motor_driver.hpp"
 
 namespace rebot_hardware
@@ -63,14 +64,14 @@ private:
 
 /// Thread-safe, non-blocking serial port wrapper for the Damiao USB-CAN
 /// bridge board.
-class SerialCanBridge
+class SerialCanBridge : public CanTransport
 {
 public:
   static constexpr size_t kTxFrameSize = 30;
   static constexpr int kDefaultBaudRate = 921600;
 
   SerialCanBridge() = default;
-  ~SerialCanBridge();
+  ~SerialCanBridge() override;
   SerialCanBridge(const SerialCanBridge &) = delete;
   SerialCanBridge & operator=(const SerialCanBridge &) = delete;
 
@@ -79,20 +80,20 @@ public:
 
   /// Open and configure the port (raw mode, non-blocking).
   /// On failure returns false and fills `error`.
-  bool open(const std::string & device, int baud_rate, std::string & error);
-  void close();
-  bool is_open() const {return fd_ >= 0;}
+  bool open(const std::string & device, int baud_rate, std::string & error) override;
+  void close() override;
+  bool is_open() const override {return fd_ >= 0;}
 
   /// Non-blocking send of one CAN frame. Returns false on write failure.
-  bool send(const damiao::CanFrame & frame);
+  bool send(const damiao::CanFrame & frame) override;
 
   /// Drain the OS receive buffer and parse complete feedback frames into
   /// `out` (up to `max_frames`). Non-blocking; returns frames produced.
-  size_t receive(damiao::CanFrame * out, size_t max_frames);
+  size_t receive(damiao::CanFrame * out, size_t max_frames) override;
 
   /// Blocking variant with timeout, for use outside the real-time loop
   /// (activation / deactivation). Returns frames produced (0 on timeout).
-  size_t receive_for(damiao::CanFrame * out, size_t max_frames, int timeout_ms);
+  size_t receive_for(damiao::CanFrame * out, size_t max_frames, int timeout_ms) override;
 
 private:
   int fd_{-1};

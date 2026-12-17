@@ -22,6 +22,7 @@
 /// ChainDynParam::JntToGravity) is used instead; the module is isolated so a
 /// Pinocchio backend can be swapped in without touching the controllers.
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -40,10 +41,14 @@ public:
   /// Build the KDL chain base_link -> tip_link from a URDF string and map
   /// the given ros2_control joint order onto the chain joints. Joints that
   /// are not part of the chain (e.g. the gripper) get zero gravity torque.
+  /// Optional `payload_mass` [kg] at `payload_com` [m] (in `tip_link` frame)
+  /// is appended as a fixed inertia segment (e.g. gripper fingers or object).
   /// Returns false and fills `error` on failure.
   bool init(
     const std::string & urdf, const std::string & base_link, const std::string & tip_link,
-    const std::vector<std::string> & joint_names, std::string & error);
+    const std::vector<std::string> & joint_names, std::string & error,
+    double payload_mass = 0.0,
+    const std::array<double, 3> & payload_com = {0.0, 0.0, 0.0});
 
   bool initialized() const {return dyn_ != nullptr;}
 

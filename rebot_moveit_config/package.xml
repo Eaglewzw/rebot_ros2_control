@@ -2,25 +2,37 @@
 <package format="3">
   <name>rebot_moveit_config</name>
   <version>0.1.0</version>
-  <description>MoveIt2 configuration package (SRDF, kinematics, planning) for the reBot robotic arm.</description>
+  <description>MoveIt 2 configuration package (SRDF, kinematics, planning) for the reBot robotic arm.</description>
 
   <maintainer email="1460853569@qq.com">Eaglewzw</maintainer>
+  <author email="1460853569@qq.com">Eaglewzw</author>
   <license>Apache-2.0</license>
+  <url type="repository">https://github.com/Eaglewzw/rebot_ros2_control</url>
+  <url type="bugtracker">https://github.com/Eaglewzw/rebot_ros2_control/issues</url>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <depend>rebot_description</depend>
-  <depend>moveit_ros_planning</depend>
-  <depend>moveit_ros_planning_interface</depend>
-  <depend>moveit_ros_move_group</depend>
-  <depend>moveit_ros_warehouse</depend>
-  <depend>moveit_ros_visualization</depend>
-  <depend>joint_state_broadcaster</depend>
-  <depend>joint_trajectory_controller</depend>
-  <depend>robot_state_publisher</depend>
-  <depend>rviz2</depend>
-  <depend>ros2launch</depend>
-  <depend>moveit_configs_utils</depend>
+  <exec_depend>rebot_description</exec_depend>
+  <exec_depend>rebot_bringup</exec_depend>
+  <exec_depend>rebot_hardware</exec_depend>
+  <exec_depend>rebot_controllers</exec_depend>
+  <exec_depend>controller_manager</exec_depend>
+  <exec_depend>moveit_ros_planning</exec_depend>
+  <exec_depend>moveit_ros_planning_interface</exec_depend>
+  <exec_depend>moveit_ros_move_group</exec_depend>
+  <exec_depend>moveit_ros_warehouse</exec_depend>
+  <exec_depend>moveit_ros_visualization</exec_depend>
+  <exec_depend>moveit_kinematics</exec_depend>
+  <exec_depend>moveit_planners_ompl</exec_depend>
+  <exec_depend>moveit_simple_controller_manager</exec_depend>
+  <exec_depend>moveit_configs_utils</exec_depend>
+  <exec_depend>joint_state_broadcaster</exec_depend>
+  <exec_depend>joint_trajectory_controller</exec_depend>
+  <exec_depend>gripper_controllers</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>ros2launch</exec_depend>
+  <exec_depend>xacro</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

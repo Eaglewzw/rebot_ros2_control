@@ -15,6 +15,7 @@
 #include "rebot_controllers/gravity_compensation_controller.hpp"
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -69,6 +70,9 @@ controller_interface::CallbackReturn GravityCompensationController::on_configure
   }
 
   std::string urdf = params_.robot_description;
+#ifdef REBOT_HAS_GET_ROBOT_DESCRIPTION
+  if (urdf.empty()) {urdf = get_robot_description();}
+#endif
   if (urdf.empty()) {
     urdf = fetch_robot_description(params_.robot_description_timeout);
   }
@@ -78,8 +82,15 @@ controller_interface::CallbackReturn GravityCompensationController::on_configure
       "No URDF: set the 'robot_description' parameter or publish /robot_description");
     return controller_interface::CallbackReturn::ERROR;
   }
+  std::array<double, 3> payload_com{0.0, 0.0, 0.0};
+  if (params_.payload_com.size() == 3) {
+    payload_com = {params_.payload_com[0], params_.payload_com[1], params_.payload_com[2]};
+  }
   std::string error;
-  if (!gravity_.init(urdf, params_.base_link, params_.tip_link, params_.joints, error)) {
+  if (!gravity_.init(
+      urdf, params_.base_link, params_.tip_link, params_.joints, error,
+      params_.payload_mass, payload_com))
+  {
     RCLCPP_ERROR(get_node()->get_logger(), "KDL gravity init failed: %s", error.c_str());
     return controller_interface::CallbackReturn::ERROR;
   }

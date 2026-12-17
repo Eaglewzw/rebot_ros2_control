@@ -4,6 +4,9 @@
      For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
 <robot
   name="reBot_B601_DM_with_gripper">
+  <material name="rebot_grey">
+    <color rgba="0.627450980392157 0.627450980392157 0.627450980392157 1" />
+  </material>
   <!-- Virtual world link to anchor the robot base to the ground. -->
   <link name="world" />
   <joint name="base_fixed" type="fixed">
@@ -35,11 +38,7 @@
         <mesh
           filename="package://rebot_description/meshes/dm/base_link.STL" />
       </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.627450980392157 0.627450980392157 0.627450980392157 1" />
-      </material>
+      <material name="rebot_grey" />
     </visual>
     <collision>
       <origin
@@ -75,11 +74,7 @@
         <mesh
           filename="package://rebot_description/meshes/dm/link1.STL" />
       </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.627450980392157 0.627450980392157 0.627450980392157 1" />
-      </material>
+      <material name="rebot_grey" />
     </visual>
     <collision>
       <origin
@@ -107,7 +102,7 @@
       lower="-2.8"
       upper="2.8"
       effort="27"
-      velocity="50" />
+      velocity="10" />
   </joint>
   <link
     name="link2">
@@ -133,11 +128,7 @@
         <mesh
           filename="package://rebot_description/meshes/dm/link2.STL" />
       </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.627450980392157 0.627450980392157 0.627450980392157 1" />
-      </material>
+      <material name="rebot_grey" />
     </visual>
     <collision>
       <origin
@@ -165,7 +156,7 @@
       lower="-3.14"
       upper="0"
       effort="27"
-      velocity="50" />
+      velocity="10" />
   </joint>
   <link
     name="link3">
@@ -191,11 +182,7 @@
         <mesh
           filename="package://rebot_description/meshes/dm/link3.STL" />
       </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.627450980392157 0.627450980392157 0.627450980392157 1" />
-      </material>
+      <material name="rebot_grey" />
     </visual>
     <collision>
       <origin
@@ -223,7 +210,7 @@
       lower="-3.14"
       upper="0"
       effort="27"
-      velocity="50" />
+      velocity="10" />
   </joint>
   <link
     name="link4">
@@ -249,11 +236,7 @@
         <mesh
           filename="package://rebot_description/meshes/dm/link4.STL" />
       </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.627450980392157 0.627450980392157 0.627450980392157 1" />
-      </material>
+      <material name="rebot_grey" />
     </visual>
     <collision>
       <origin
@@ -281,7 +264,7 @@
       lower="-1.87"
       upper="1.57"
       effort="7"
-      velocity="200" />
+      velocity="30" />
   </joint>
   <link
     name="link5">
@@ -307,11 +290,7 @@
         <mesh
           filename="package://rebot_description/meshes/dm/link5.STL" />
       </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.627450980392157 0.627450980392157 0.627450980392157 1" />
-      </material>
+      <material name="rebot_grey" />
     </visual>
     <collision>
       <origin
@@ -339,7 +318,7 @@
       lower="-1.57"
       upper="1.57"
       effort="7"
-      velocity="200" />
+      velocity="30" />
   </joint>
   <link
     name="link6">
@@ -365,11 +344,7 @@
         <mesh
           filename="package://rebot_description/meshes/dm/link6.STL" />
       </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.627450980392157 0.627450980392157 0.627450980392157 1" />
-      </material>
+      <material name="rebot_grey" />
     </visual>
     <collision>
       <origin
@@ -397,7 +372,7 @@
       lower="-3.14"
       upper="3.14"
       effort="7"
-      velocity="200" />
+      velocity="30" />
   </joint>
   <link
     name="gripper_link">
@@ -423,11 +398,7 @@
         <mesh
           filename="package://rebot_description/meshes/dm/gripper_link.STL" />
       </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.627450980392157 0.627450980392157 0.627450980392157 1" />
-      </material>
+      <material name="rebot_grey" />
     </visual>
     <collision>
       <origin
@@ -449,8 +420,6 @@
       link="link6" />
     <child
       link="gripper_link" />
-    <axis
-      xyz="0 0 0" />
   </joint>
   <link
     name="gripper_left">
@@ -476,11 +445,7 @@
         <mesh
           filename="package://rebot_description/meshes/dm/gripper_left.STL" />
       </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.627450980392157 0.627450980392157 0.627450980392157 1" />
-      </material>
+      <material name="rebot_grey" />
     </visual>
     <collision>
       <origin
@@ -507,8 +472,8 @@
     <limit
       lower="0"
       upper="0.0715"
-      effort="100"
-      velocity="15" />
+      effort="50"
+      velocity="0.2" />
   </joint>
   <link
     name="gripper_right">
@@ -534,11 +499,7 @@
         <mesh
           filename="package://rebot_description/meshes/dm/gripper_right.STL" />
       </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.627450980392157 0.627450980392157 0.627450980392157 1" />
-      </material>
+      <material name="rebot_grey" />
     </visual>
     <collision>
       <origin
@@ -565,8 +526,8 @@
     <limit
       lower="0"
       upper="0.0715"
-      effort="100"
-      velocity="15" />
+      effort="50"
+      velocity="0.2" />
     <!-- Both fingers are driven by one motor + rack-and-pinion linkage. -->
     <mimic joint="gripper_joint1" multiplier="1.0" offset="0.0" />
   </joint>

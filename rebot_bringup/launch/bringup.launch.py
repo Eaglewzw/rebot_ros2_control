@@ -26,8 +26,9 @@
 # ==============================================================================
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, RegisterEventHandler
 from launch.conditions import IfCondition
+from launch.event_handlers import OnProcessExit
 from launch.substitutions import (
     Command,
     FindExecutable,
@@ -45,7 +46,9 @@ def generate_launch_description():
     # ---- Launch arguments ----
     use_rviz = LaunchConfiguration("use_rviz")
     use_mock_hardware = LaunchConfiguration("use_mock_hardware")
+    can_interface = LaunchConfiguration("can_interface")
     serial_port = LaunchConfiguration("serial_port")
+    prefix = LaunchConfiguration("prefix")
 
     declared_arguments = [
         DeclareLaunchArgument(
@@ -57,12 +60,23 @@ def generate_launch_description():
             "use_mock_hardware",
             default_value="true",
             description="true: mock_components simulation; "
-            "false: real arm via Damiao USB-CAN bridge",
+            "false: real arm via SocketCAN or Damiao USB-CAN bridge",
+        ),
+        DeclareLaunchArgument(
+            "can_interface",
+            default_value="",
+            description="Linux SocketCAN interface (e.g. can0 for PCAN-USB); "
+            "when non-empty, SocketCAN is used instead of serial_port",
         ),
         DeclareLaunchArgument(
             "serial_port",
             default_value="/dev/ttyACM0",
-            description="Damiao USB-CAN serial bridge device (real hardware only)",
+            description="Damiao USB-CAN serial bridge device (when can_interface is empty)",
+        ),
+        DeclareLaunchArgument(
+            "prefix",
+            default_value="",
+            description="Optional prefix for joint and link names",
         ),
     ]
 
@@ -84,8 +98,12 @@ def generate_launch_description():
             FindExecutable(name="xacro"),
             " ",
             xacro_path,
+            " prefix:=",
+            prefix,
             " use_mock_hardware:=",
             use_mock_hardware,
+            " can_interface:=",
+            can_interface,
             " serial_port:=",
             serial_port,
         ]
@@ -118,29 +136,29 @@ def generate_launch_description():
     )
 
     # ==========================================================================
-    # 3. Controller spawners
+    # 3. Controller spawners (event-driven sequencing per ros2_control_demos)
     # ==========================================================================
     joint_state_spawner = Node(
         package="controller_manager",
         executable="spawner",
-        arguments=["joint_state_broadcaster"],
+        arguments=["joint_state_broadcaster", "--controller-manager-timeout", "30"],
         output="both",
     )
 
     # MIT trajectory control is the default arm controller. It supplies the
     # full Damiao MIT tuple and gravity feed-forward; MoveIt integration is
-    # intentionally handled later by rebot_moveit_config.
+    # handled by rebot_moveit_config.
     mit_trajectory_spawner = Node(
         package="controller_manager",
         executable="spawner",
-        arguments=["mit_trajectory_controller", "--activate"],
+        arguments=["mit_trajectory_controller", "--controller-manager-timeout", "30"],
         output="both",
     )
 
     gripper_spawner = Node(
         package="controller_manager",
         executable="spawner",
-        arguments=["gripper_controller", "--activate"],
+        arguments=["gripper_controller", "--controller-manager-timeout", "30"],
         output="both",
     )
 
@@ -158,6 +176,8 @@ def generate_launch_description():
             "joint_impedance_controller",
             "teleop_stream_controller",
             "--inactive",
+            "--controller-manager-timeout",
+            "30",
         ],
         output="both",
     )
@@ -173,15 +193,24 @@ def generate_launch_description():
         output="both",
     )
 
+    delay_controllers_after_jsb = RegisterEventHandler(
+        event_handler=OnProcessExit(
+            target_action=joint_state_spawner,
+            on_exit=[
+                mit_trajectory_spawner,
+                gripper_spawner,
+                custom_controllers_spawner,
+                rviz_node,
+            ],
+        )
+    )
+
     return LaunchDescription(
         declared_arguments
         + [
             controller_manager_node,
             robot_state_publisher_node,
             joint_state_spawner,
-            mit_trajectory_spawner,
-            gripper_spawner,
-            custom_controllers_spawner,
-            rviz_node,
+            delay_controllers_after_jsb,
         ]
     )

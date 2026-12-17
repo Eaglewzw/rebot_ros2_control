@@ -15,10 +15,12 @@
 #include <gtest/gtest.h>
 
 #include <cstring>
+#include <memory>
 #include <vector>
 
 #include "rebot_hardware/damiao_motor_driver.hpp"
 #include "rebot_hardware/serial_can_bridge.hpp"
+#include "rebot_hardware/socketcan_transport.hpp"
 
 namespace damiao = rebot_hardware::damiao;
 
@@ -271,6 +273,66 @@ TEST(FrameParser, IgnoresNonFeedbackCommands)
   auto pkt = make_rx_packet(0x11, payload);
   pkt[1] = 0x22;  // not a feedback command
   EXPECT_EQ(parser.push(pkt.data(), pkt.size(), out, 4), 0u);
+}
+
+TEST(ParameterWriteFrame, EncodesRegisterAndLittleEndianValue)
+{
+  const auto f = damiao::make_parameter_write_frame(
+    0x03, damiao::kRidTimeout, damiao::kDefaultCanTimeout);
+  EXPECT_EQ(f.id, 0x7FFu);
+  EXPECT_EQ(f.data[0], 0x03);
+  EXPECT_EQ(f.data[1], 0x00);
+  EXPECT_EQ(f.data[2], 0x55);
+  EXPECT_EQ(f.data[3], damiao::kRidTimeout);
+  const uint32_t decoded =
+    static_cast<uint32_t>(f.data[4]) |
+    (static_cast<uint32_t>(f.data[5]) << 8) |
+    (static_cast<uint32_t>(f.data[6]) << 16) |
+    (static_cast<uint32_t>(f.data[7]) << 24);
+  EXPECT_EQ(decoded, damiao::kDefaultCanTimeout);
+}
+
+TEST(CanTransport, SerialBridgeImplementsInterface)
+{
+  std::unique_ptr<rebot_hardware::CanTransport> transport =
+    std::make_unique<rebot_hardware::SerialCanBridge>();
+  EXPECT_FALSE(transport->is_open());
+}
+
+TEST(SocketCanTransport, FrameConversionRoundTripAndFiltering)
+{
+  const auto cmd = damiao::make_mit_frame(0x03, kDm4340p, 1.0, -0.5, 80.0, 2.5, 3.0);
+  const struct can_frame cf = rebot_hardware::SocketCanTransport::to_linux_frame(cmd);
+  EXPECT_EQ(cf.can_id, 0x03u);
+  EXPECT_EQ(cf.can_dlc, 8u);
+  EXPECT_EQ(0, std::memcmp(cf.data, cmd.data.data(), 8));
+
+  damiao::CanFrame decoded;
+  ASSERT_TRUE(rebot_hardware::SocketCanTransport::from_linux_frame(cf, decoded));
+  EXPECT_EQ(decoded.id, cmd.id);
+  EXPECT_EQ(decoded.data, cmd.data);
+
+  // Reject extended, RTR, error, or non-8-byte frames.
+  struct can_frame bad = cf;
+  bad.can_id |= CAN_EFF_FLAG;
+  EXPECT_FALSE(rebot_hardware::SocketCanTransport::from_linux_frame(bad, decoded));
+  bad = cf;
+  bad.can_id |= CAN_RTR_FLAG;
+  EXPECT_FALSE(rebot_hardware::SocketCanTransport::from_linux_frame(bad, decoded));
+  bad = cf;
+  bad.can_dlc = 4;
+  EXPECT_FALSE(rebot_hardware::SocketCanTransport::from_linux_frame(bad, decoded));
+}
+
+TEST(SocketCanTransport, RejectsMissingInterface)
+{
+  std::unique_ptr<rebot_hardware::CanTransport> transport =
+    std::make_unique<rebot_hardware::SocketCanTransport>();
+  EXPECT_FALSE(transport->is_open());
+  std::string error;
+  EXPECT_FALSE(transport->open("nonexistent_can99", 0, error));
+  EXPECT_FALSE(error.empty());
+  EXPECT_FALSE(transport->is_open());
 }
 
 int main(int argc, char ** argv)

@@ -15,6 +15,7 @@
 #include "rebot_controllers/joint_impedance_controller.hpp"
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -86,10 +87,19 @@ controller_interface::CallbackReturn JointImpedanceController::on_configure(
   use_gravity_ff_ = params_.use_gravity_ff;
   if (use_gravity_ff_) {
     std::string urdf = params_.robot_description;
+#ifdef REBOT_HAS_GET_ROBOT_DESCRIPTION
+    if (urdf.empty()) {urdf = get_robot_description();}
+#endif
     if (urdf.empty()) {urdf = fetch_robot_description(params_.robot_description_timeout);}
+    std::array<double, 3> payload_com{0.0, 0.0, 0.0};
+    if (params_.payload_com.size() == 3) {
+      payload_com = {params_.payload_com[0], params_.payload_com[1], params_.payload_com[2]};
+    }
     std::string error;
     if (urdf.empty() ||
-      !gravity_.init(urdf, params_.base_link, params_.tip_link, params_.joints, error))
+      !gravity_.init(
+        urdf, params_.base_link, params_.tip_link, params_.joints, error,
+        params_.payload_mass, payload_com))
     {
       RCLCPP_ERROR(
         get_node()->get_logger(), "Gravity feed-forward unavailable (%s); disabling it.",

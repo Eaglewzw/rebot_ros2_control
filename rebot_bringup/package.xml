@@ -5,25 +5,27 @@
   <description>Top-level launch scripts and configuration to bring up the reBot robot in simulation or on real hardware.</description>
 
   <maintainer email="1460853569@qq.com">Eaglewzw</maintainer>
+  <author email="1460853569@qq.com">Eaglewzw</author>
   <license>Apache-2.0</license>
+  <url type="repository">https://github.com/Eaglewzw/rebot_ros2_control</url>
+  <url type="bugtracker">https://github.com/Eaglewzw/rebot_ros2_control/issues</url>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <depend>rebot_description</depend>
-  <depend>rebot_hardware</depend>
-  <depend>rebot_controllers</depend>
-  <depend>rebot_moveit_config</depend>
-  <depend>controller_manager</depend>
-  <depend>builtin_interfaces</depend>
-  <depend>control_msgs</depend>
-  <depend>action_msgs</depend>
-  <depend>rclpy</depend>
-  <depend>robot_state_publisher</depend>
-  <depend>sensor_msgs</depend>
-  <depend>trajectory_msgs</depend>
-  <depend>joint_state_publisher_gui</depend>
-  <depend>rviz2</depend>
-  <depend>ros2launch</depend>
+  <exec_depend>rebot_description</exec_depend>
+  <exec_depend>rebot_hardware</exec_depend>
+  <exec_depend>rebot_controllers</exec_depend>
+  <exec_depend>controller_manager</exec_depend>
+  <exec_depend>builtin_interfaces</exec_depend>
+  <exec_depend>control_msgs</exec_depend>
+  <exec_depend>action_msgs</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>trajectory_msgs</exec_depend>
+  <exec_depend>joint_state_publisher_gui</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>ros2launch</exec_depend>
   <exec_depend>xacro</exec_depend>
   <exec_depend>joint_state_broadcaster</exec_depend>
   <exec_depend>joint_trajectory_controller</exec_depend>

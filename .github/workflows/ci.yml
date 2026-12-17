@@ -1,0 +1,52 @@
+name: ROS 2 CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  build_and_test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ros_distro: humble
+            os: ubuntu-22.04
+          - ros_distro: jazzy
+            os: ubuntu-24.04
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository into ROS 2 workspace
+        uses: actions/checkout@v4
+        with:
+          path: ros2_ws/src/rebot_ros2_control
+
+      - name: Setup ROS 2 (${{ matrix.ros_distro }})
+        uses: ros-tooling/setup-ros@v0.7
+        with:
+          required-ros-distributions: ${{ matrix.ros_distro }}
+
+      - name: Build and test with colcon
+        uses: ros-tooling/action-ros-ci@v0.3
+        with:
+          package-name: >-
+            rebot_msgs
+            rebot_description
+            rebot_hardware
+            rebot_controllers
+            rebot_bringup
+            rebot_moveit_config
+          target-ros2-distro: ${{ matrix.ros_distro }}
+          colcon-defaults: |
+            {
+              "build": {
+                "symlink-install": true,
+                "cmake-args": ["-DCMAKE_BUILD_TYPE=RelWithDebInfo"]
+              },
+              "test": {
+                "event-handlers": ["console_direct+"]
+              }
+            }

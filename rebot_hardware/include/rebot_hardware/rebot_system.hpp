@@ -27,8 +27,10 @@
 #include "rclcpp/time.hpp"
 #include "rclcpp/duration.hpp"
 
+#include "rebot_hardware/can_transport.hpp"
 #include "rebot_hardware/damiao_motor_driver.hpp"
 #include "rebot_hardware/serial_can_bridge.hpp"
+#include "rebot_hardware/socketcan_transport.hpp"
 
 namespace rebot_hardware
 {
@@ -57,7 +59,8 @@ constexpr char HW_IF_MISSED_REPLIES[] = "missed_replies";
 /// deactivation so that controller switching is torque-jump free.
 ///
 /// All hardware parameters come from the URDF <ros2_control> tag:
-///  hardware <param>: serial_port, baud_rate, comm_error_threshold,
+///  hardware <param>: transport ("auto"|"serial"|"socketcan"), can_interface,
+///                    serial_port, baud_rate, comm_error_threshold,
 ///                    activate_timeout_ms, enable_retries
 ///  per-joint <param>: motor_id, feedback_id, motor_model, kp, kd,
 ///                     mechanical_reduction, position_offset,
@@ -85,6 +88,13 @@ public:
   std::vector<hardware_interface::StateInterface> export_state_interfaces() override;
   std::vector<hardware_interface::CommandInterface> export_command_interfaces() override;
 
+  hardware_interface::return_type prepare_command_mode_switch(
+    const std::vector<std::string> & start_interfaces,
+    const std::vector<std::string> & stop_interfaces) override;
+  hardware_interface::return_type perform_command_mode_switch(
+    const std::vector<std::string> & start_interfaces,
+    const std::vector<std::string> & stop_interfaces) override;
+
   hardware_interface::return_type read(
     const rclcpp::Time & time, const rclcpp::Duration & period) override;
   hardware_interface::return_type write(
@@ -102,10 +112,16 @@ private:
     /// motor_position = joint_position * reduction + offset
     double reduction{1.0};
     double offset{0.0};
-    /// Software position limits in joint space, clamped in write().
+    /// Software limits in joint space, clamped in write().
     double min_position{0.0};
     double max_position{0.0};
+    double max_velocity{0.0};
+    double max_effort{0.0};
   };
+
+  /// Reset a single "<joint>/<interface>" command slot to NaN.
+  /// Returns true when the interface name belongs to this hardware plugin.
+  bool reset_command_interface(const std::string & full_name);
 
   /// Best-effort disable of every motor (activation, error and shutdown
   /// paths). Never throws.
@@ -138,12 +154,14 @@ private:
   // Throttling counter for hot-path error logs.
   unsigned int error_log_counter_{0};
 
+  std::string transport_type_{"auto"};
+  std::string can_interface_;
   std::string serial_port_;
   int baud_rate_{SerialCanBridge::kDefaultBaudRate};
   int activate_timeout_ms_{100};
   int enable_retries_{5};
 
-  std::unique_ptr<SerialCanBridge> bridge_;
+  std::unique_ptr<CanTransport> bridge_;
   rclcpp::Logger logger_{rclcpp::get_logger("ReBotSystemHardware")};
 };
 

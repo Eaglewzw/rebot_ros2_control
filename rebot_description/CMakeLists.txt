@@ -4,9 +4,9 @@ project(rebot_description)
 # Find dependencies
 find_package(ament_cmake REQUIRED)
 
-# Install URDF, meshes, and RViz files
+# Install URDF, meshes, launch, and RViz files
 install(
-  DIRECTORY urdf meshes rviz
+  DIRECTORY urdf meshes launch rviz
   DESTINATION share/${PROJECT_NAME}
 )
 

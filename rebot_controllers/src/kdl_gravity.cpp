@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "kdl/rigidbodyinertia.hpp"
 #include "kdl/tree.hpp"
 #include "kdl_parser/kdl_parser.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -29,7 +30,8 @@ namespace rebot_controllers
 
 bool KdlGravity::init(
   const std::string & urdf, const std::string & base_link, const std::string & tip_link,
-  const std::vector<std::string> & joint_names, std::string & error)
+  const std::vector<std::string> & joint_names, std::string & error,
+  double payload_mass, const std::array<double, 3> & payload_com)
 {
   KDL::Tree tree;
   if (!kdl_parser::treeFromString(urdf, tree)) {
@@ -39,6 +41,17 @@ bool KdlGravity::init(
   if (!tree.getChain(base_link, tip_link, chain_)) {
     error = "no kinematic chain from '" + base_link + "' to '" + tip_link + "'";
     return false;
+  }
+  if (payload_mass < 0.0) {
+    error = "payload_mass must be >= 0";
+    return false;
+  }
+  if (payload_mass > 0.0) {
+    // Append a fixed segment carrying the lumped payload/finger mass in tip_link frame.
+    const KDL::Vector com(payload_com[0], payload_com[1], payload_com[2]);
+    const KDL::RigidBodyInertia inertia(payload_mass, com);
+    chain_.addSegment(KDL::Segment("payload", KDL::Joint(KDL::Joint::None), KDL::Frame::Identity(),
+      inertia));
   }
 
   // Chain joint names in q-index order (fixed joints carry no q).

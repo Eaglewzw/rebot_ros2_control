@@ -5,7 +5,10 @@
   <description>reBot 6-DOF robotic arm URDF description, meshes, and RViz config.</description>
 
   <maintainer email="1460853569@qq.com">Eaglewzw</maintainer>
+  <author email="1460853569@qq.com">Eaglewzw</author>
   <license>Apache-2.0</license>
+  <url type="repository">https://github.com/Eaglewzw/rebot_ros2_control</url>
+  <url type="bugtracker">https://github.com/Eaglewzw/rebot_ros2_control/issues</url>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
@@ -15,6 +18,7 @@
 
   <!-- Runtime dependencies -->
   <exec_depend>xacro</exec_depend>
+  <exec_depend>mock_components</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>joint_state_publisher_gui</exec_depend>
   <exec_depend>rviz2</exec_depend>

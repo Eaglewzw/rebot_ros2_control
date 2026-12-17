@@ -28,6 +28,7 @@ endforeach()
 add_library(damiao_driver SHARED
   src/damiao_motor_driver.cpp
   src/serial_can_bridge.cpp
+  src/socketcan_transport.cpp
 )
 target_include_directories(damiao_driver PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

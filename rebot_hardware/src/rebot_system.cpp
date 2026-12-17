@@ -61,6 +61,8 @@ hardware_interface::CallbackReturn ReBotSystemHardware::on_init(
 
   try {
     const auto & hw_params = info_.hardware_parameters;
+    transport_type_ = hw_params.count("transport") ? hw_params.at("transport") : "auto";
+    can_interface_ = hw_params.count("can_interface") ? hw_params.at("can_interface") : "";
     serial_port_ = hw_params.count("serial_port") ? hw_params.at("serial_port") : "/dev/ttyACM0";
     baud_rate_ = static_cast<int>(
       param_or(hw_params, "baud_rate", SerialCanBridge::kDefaultBaudRate));
@@ -70,6 +72,13 @@ hardware_interface::CallbackReturn ReBotSystemHardware::on_init(
     enable_retries_ = static_cast<int>(param_or(hw_params, "enable_retries", 5.0));
   } catch (const std::exception & e) {
     RCLCPP_FATAL(logger_, "Invalid hardware parameter: %s", e.what());
+    return hardware_interface::CallbackReturn::ERROR;
+  }
+
+  if (transport_type_ != "auto" && transport_type_ != "serial" && transport_type_ != "socketcan") {
+    RCLCPP_FATAL(
+      logger_, "Invalid transport '%s' (expected 'auto', 'serial', or 'socketcan').",
+      transport_type_.c_str());
     return hardware_interface::CallbackReturn::ERROR;
   }
 
@@ -110,13 +119,34 @@ hardware_interface::CallbackReturn ReBotSystemHardware::on_init(
         joint.name.c_str());
       return hardware_interface::CallbackReturn::ERROR;
     }
-    if (joint.state_interfaces.size() != 3 ||
-      joint.state_interfaces[0].name != hardware_interface::HW_IF_POSITION ||
-      joint.state_interfaces[1].name != hardware_interface::HW_IF_VELOCITY ||
-      joint.state_interfaces[2].name != hardware_interface::HW_IF_EFFORT)
-    {
+    const auto has_state_if = [&joint](const char * name) {
+        return std::any_of(
+          joint.state_interfaces.begin(), joint.state_interfaces.end(),
+          [name](const hardware_interface::InterfaceInfo & iface) {return iface.name == name;});
+      };
+    const auto is_known_state_if = [](const std::string & name) {
+        return name == hardware_interface::HW_IF_POSITION ||
+               name == hardware_interface::HW_IF_VELOCITY ||
+               name == hardware_interface::HW_IF_EFFORT ||
+               name == HW_IF_MOS_TEMPERATURE ||
+               name == HW_IF_ROTOR_TEMPERATURE ||
+               name == HW_IF_FAULT_CODE ||
+               name == HW_IF_MISSED_REPLIES;
+      };
+    const bool state_ok =
+      has_state_if(hardware_interface::HW_IF_POSITION) &&
+      has_state_if(hardware_interface::HW_IF_VELOCITY) &&
+      has_state_if(hardware_interface::HW_IF_EFFORT) &&
+      std::all_of(
+        joint.state_interfaces.begin(), joint.state_interfaces.end(),
+        [&is_known_state_if](const hardware_interface::InterfaceInfo & iface) {
+          return is_known_state_if(iface.name);
+        });
+    if (!state_ok) {
       RCLCPP_FATAL(
-        logger_, "Joint '%s' must have position/velocity/effort state interfaces.",
+        logger_,
+        "Joint '%s' must declare position/velocity/effort state interfaces "
+        "(and optional diagnostic interfaces).",
         joint.name.c_str());
       return hardware_interface::CallbackReturn::ERROR;
     }
@@ -175,6 +205,17 @@ hardware_interface::CallbackReturn ReBotSystemHardware::on_init(
           cfg.min_position, cfg.max_position);
         return hardware_interface::CallbackReturn::ERROR;
       }
+
+      // Joint-space velocity and effort software limits (default to motor firmware bounds).
+      const double abs_red = std::abs(cfg.reduction);
+      cfg.max_velocity = param_or(p, "max_velocity", cfg.limits.v_max / abs_red);
+      cfg.max_effort = param_or(p, "max_effort", cfg.limits.t_max * abs_red);
+      if (cfg.max_velocity <= 0.0 || cfg.max_effort <= 0.0) {
+        RCLCPP_FATAL(
+          logger_, "Joint '%s': max_velocity (%.3f) and max_effort (%.3f) must be > 0.",
+          joint.name.c_str(), cfg.max_velocity, cfg.max_effort);
+        return hardware_interface::CallbackReturn::ERROR;
+      }
     } catch (const std::exception & e) {
       RCLCPP_FATAL(
         logger_,
@@ -185,20 +226,35 @@ hardware_interface::CallbackReturn ReBotSystemHardware::on_init(
     }
   }
 
-  bridge_ = std::make_unique<SerialCanBridge>();
+  const bool use_socketcan =
+    transport_type_ == "socketcan" || (transport_type_ == "auto" && !can_interface_.empty());
+  if (use_socketcan) {
+    if (can_interface_.empty()) {can_interface_ = "can0";}
+    bridge_ = std::make_unique<SocketCanTransport>();
+  } else {
+    bridge_ = std::make_unique<SerialCanBridge>();
+  }
   return hardware_interface::CallbackReturn::SUCCESS;
 }
 
 hardware_interface::CallbackReturn ReBotSystemHardware::on_configure(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
+  const bool use_socketcan =
+    transport_type_ == "socketcan" || (transport_type_ == "auto" && !can_interface_.empty());
+  const std::string & endpoint = use_socketcan ? can_interface_ : serial_port_;
+
   std::string error;
-  if (!bridge_->open(serial_port_, baud_rate_, error)) {
-    RCLCPP_ERROR(logger_, "Failed to open serial CAN bridge: %s", error.c_str());
+  if (!bridge_->open(endpoint, baud_rate_, error)) {
+    RCLCPP_ERROR(logger_, "Failed to open CAN transport: %s", error.c_str());
     return hardware_interface::CallbackReturn::ERROR;
   }
-  RCLCPP_INFO(
-    logger_, "Opened Damiao USB-CAN bridge on '%s' @ %d baud.", serial_port_.c_str(), baud_rate_);
+  if (use_socketcan) {
+    RCLCPP_INFO(logger_, "Opened SocketCAN transport on '%s'.", can_interface_.c_str());
+  } else {
+    RCLCPP_INFO(
+      logger_, "Opened Damiao USB-CAN bridge on '%s' @ %d baud.", serial_port_.c_str(), baud_rate_);
+  }
   return hardware_interface::CallbackReturn::SUCCESS;
 }
 
@@ -359,13 +415,73 @@ std::vector<hardware_interface::CommandInterface> ReBotSystemHardware::export_co
   return command_interfaces;
 }
 
+bool ReBotSystemHardware::reset_command_interface(const std::string & full_name)
+{
+  const auto slash = full_name.rfind('/');
+  if (slash == std::string::npos) {return false;}
+  const std::string joint_name = full_name.substr(0, slash);
+  const std::string iface_name = full_name.substr(slash + 1);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+
+  for (size_t i = 0; i < info_.joints.size(); ++i) {
+    if (info_.joints[i].name != joint_name) {continue;}
+    if (iface_name == hardware_interface::HW_IF_POSITION) {
+      hw_commands_position_[i] = nan;
+      return true;
+    }
+    if (iface_name == hardware_interface::HW_IF_VELOCITY) {
+      hw_commands_velocity_[i] = nan;
+      return true;
+    }
+    if (iface_name == HW_IF_KP) {
+      hw_commands_kp_[i] = nan;
+      return true;
+    }
+    if (iface_name == HW_IF_KD) {
+      hw_commands_kd_[i] = nan;
+      return true;
+    }
+    if (iface_name == hardware_interface::HW_IF_EFFORT) {
+      hw_commands_effort_[i] = nan;
+      return true;
+    }
+  }
+  return false;
+}
+
+hardware_interface::return_type ReBotSystemHardware::prepare_command_mode_switch(
+  const std::vector<std::string> & /*start_interfaces*/,
+  const std::vector<std::string> & /*stop_interfaces*/)
+{
+  // All MIT command interfaces (position/velocity/kp/kd/effort) are always
+  // active in the single hardware MIT mode, so any subset claimed by official
+  // or custom controllers is valid.
+  return hardware_interface::return_type::OK;
+}
+
+hardware_interface::return_type ReBotSystemHardware::perform_command_mode_switch(
+  const std::vector<std::string> & /*start_interfaces*/,
+  const std::vector<std::string> & stop_interfaces)
+{
+  // Reset every stopped command interface back to the NaN sentinel so that
+  // switching away from any controller (including official ros2_controllers
+  // that do not write NaN on deactivation) is guaranteed torque-jump free.
+  for (const auto & iface : stop_interfaces) {
+    reset_command_interface(iface);
+  }
+  return hardware_interface::return_type::OK;
+}
+
 int ReBotSystemHardware::apply_feedback(const damiao::CanFrame & frame)
 {
   for (size_t i = 0; i < joints_.size(); ++i) {
     const JointConfig & cfg = joints_[i];
-    // Feedback frames arrive with the motor's MasterID; the slave id is
-    // repeated in the low nibble of the first payload byte.
-    if (frame.id != cfg.feedback_id && (frame.data[0] & 0x0F) != cfg.motor_id) {continue;}
+    // Feedback frames arrive with the motor's MasterID AND repeat the low
+    // nibble of the slave CAN id in byte 0; require both to match so unrelated
+    // CAN traffic (e.g., parameter replies) cannot be mis-attributed.
+    if (frame.id != cfg.feedback_id || (frame.data[0] & 0x0F) != (cfg.motor_id & 0x0F)) {
+      continue;
+    }
     const auto fb = damiao::parse_feedback(frame, cfg.limits);
     hw_states_position_[i] = (fb.position - cfg.offset) / cfg.reduction;
     hw_states_velocity_[i] = fb.velocity / cfg.reduction;
@@ -424,12 +540,14 @@ hardware_interface::return_type ReBotSystemHardware::write(
     // Software limits: clamp in joint space before conversion.
     pos_cmd = std::clamp(pos_cmd, cfg.min_position, cfg.max_position);
 
-    const double vel_cmd = std::isnan(hw_commands_velocity_[i]) ? 0.0 : hw_commands_velocity_[i];
+    const double vel_cmd = std::isnan(hw_commands_velocity_[i]) ?
+      0.0 : std::clamp(hw_commands_velocity_[i], -cfg.max_velocity, cfg.max_velocity);
     const double kp = std::isnan(hw_commands_kp_[i]) ?
       cfg.kp : std::clamp(hw_commands_kp_[i], damiao::kKpMin, damiao::kKpMax);
     const double kd = std::isnan(hw_commands_kd_[i]) ?
       cfg.kd : std::clamp(hw_commands_kd_[i], damiao::kKdMin, damiao::kKdMax);
-    const double tau_cmd = std::isnan(hw_commands_effort_[i]) ? 0.0 : hw_commands_effort_[i];
+    const double tau_cmd = std::isnan(hw_commands_effort_[i]) ?
+      0.0 : std::clamp(hw_commands_effort_[i], -cfg.max_effort, cfg.max_effort);
 
     // Joint space -> motor space (virtual work: tau_joint = tau_motor * reduction).
     const double motor_pos = pos_cmd * cfg.reduction + cfg.offset;

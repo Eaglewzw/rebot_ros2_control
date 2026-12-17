@@ -33,6 +33,7 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description():
     use_mock_hardware = LaunchConfiguration("use_mock_hardware")
+    can_interface = LaunchConfiguration("can_interface")
     serial_port = LaunchConfiguration("serial_port")
     move_duration = LaunchConfiguration("move_duration")
     self_test_config = PathJoinSubstitution([
@@ -41,6 +42,7 @@ def generate_launch_description():
 
     arguments = [
         DeclareLaunchArgument("use_mock_hardware", default_value="true"),
+        DeclareLaunchArgument("can_interface", default_value=""),
         DeclareLaunchArgument("serial_port", default_value="/dev/ttyACM0"),
         DeclareLaunchArgument("move_duration", default_value="3.0"),
     ]
@@ -51,6 +53,7 @@ def generate_launch_description():
         ])),
         launch_arguments={
             "use_mock_hardware": use_mock_hardware,
+            "can_interface": can_interface,
             "serial_port": serial_port,
             "use_rviz": "false",
         }.items(),

@@ -9,7 +9,10 @@
   </description>
 
   <maintainer email="1460853569@qq.com">Eaglewzw</maintainer>
+  <author email="1460853569@qq.com">Eaglewzw</author>
   <license>Apache-2.0</license>
+  <url type="repository">https://github.com/Eaglewzw/rebot_ros2_control</url>
+  <url type="bugtracker">https://github.com/Eaglewzw/rebot_ros2_control/issues</url>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>generate_parameter_library</buildtool_depend>

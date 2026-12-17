@@ -49,12 +49,20 @@ mit_trajectory_controller:
     description: "Root of the KDL chain (gravity feed-forward)."
   tip_link:
     type: string
-    default_value: "link6"
-    description: "Tip of the KDL chain (gravity feed-forward)."
+    default_value: "gripper_link"
+    description: "Tip of the KDL chain (gravity feed-forward; gripper_link includes gripper mass)."
+  payload_mass:
+    type: double
+    default_value: 0.0
+    description: "Optional lumped payload/finger mass [kg] attached to tip_link."
+  payload_com:
+    type: double_array
+    default_value: [0.0, 0.0, 0.0]
+    description: "Center of mass [x, y, z] in metres in tip_link frame for payload_mass."
   robot_description:
     type: string
     default_value: ""
-    description: "URDF string; when empty it is fetched from the /robot_description topic."
+    description: "URDF override; when empty uses ControllerInterfaceBase::get_robot_description()."
   robot_description_timeout:
     type: double
     default_value: 5.0

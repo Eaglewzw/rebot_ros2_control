@@ -1,20 +1,30 @@
-# ROS2 build artifacts
+# ROS 2 build artifacts
 build/
 install/
 log/
+
+# CMake / Clangd / compile databases
+compile_commands.json
+.cache/
 
 # Python
 __pycache__/
 *.py[cod]
 *.egg-info/
+.pytest_cache/
 
-# IDE
+# IDE & AI tools
 .vscode/
 .idea/
+.claude/
+*.swp
+*.swo
+*~
 
 # OS
 .DS_Store
 Thumbs.db
 
-# Colcon
+# Colcon / QtCreator
 src/**/CMakeLists.txt.user
+CMakeLists.txt.user

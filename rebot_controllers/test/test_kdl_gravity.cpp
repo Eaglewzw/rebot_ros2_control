@@ -97,6 +97,22 @@ TEST(KdlGravity, FailsOnBadLinks)
   std::string error;
   EXPECT_FALSE(gravity.init(kPendulumUrdf, "base_link", "nope", {"pivot"}, error));
   EXPECT_FALSE(gravity.init("not a urdf", "base_link", "arm", {"pivot"}, error));
+  EXPECT_FALSE(gravity.init(kPendulumUrdf, "base_link", "arm", {"pivot"}, error, -1.0));
+}
+
+TEST(KdlGravity, IncludesLumpedPayloadTorque)
+{
+  rebot_controllers::KdlGravity gravity;
+  std::string error;
+  // Arm has 2 kg at x=0.5 m; add 1 kg payload at x=1.0 m in tip ("arm") frame.
+  ASSERT_TRUE(
+    gravity.init(kPendulumUrdf, "base_link", "arm", {"pivot"}, error, 1.0, {1.0, 0.0, 0.0}))
+    << error;
+
+  std::vector<double> q = {0.0};
+  std::vector<double> tau(1, 0.0);
+  gravity.compute(q, tau);
+  EXPECT_NEAR(tau[0], -(2.0 * 0.5 + 1.0 * 1.0) * kG, 1e-9);
 }
 
 int main(int argc, char ** argv)
